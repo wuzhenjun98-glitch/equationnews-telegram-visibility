@@ -5,58 +5,50 @@ on:
   schedule:
     - cron: "*/5 * * * *"
 
+permissions:
+  contents: read
+
+concurrency:
+  group: equationnews-monitor
+  cancel-in-progress: false
+
 jobs:
   monitor:
     runs-on: ubuntu-latest
 
     steps:
+      # 1. 获取 GitHub 仓库代码
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # 2. 配置 Python
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
+      # 3. 恢复上一次新闻监控状态
       - name: Restore monitor state
         uses: actions/cache@v4
         with:
           path: state.json
-          key: equationnews-state-${{ github.run_id }}
+          key: equationnews-state-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             equationnews-state-
 
+      # 4. 安装 Python 依赖
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Test Telegram connection
-        if: github.event_name == 'workflow_dispatch'
+      # 5. 检查 Telegram 配置
+      - name: Check Telegram configuration
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
         run: |
-          python - <<'PY'
-          import os
-          import requests
+          python -c "import os; assert os.environ.get('TG_BOT_TOKEN'), 'Missing TG_BOT_TOKEN'; assert os.environ.get('TG_CHAT_ID'), 'Missing TG_CHAT_ID'; print('Telegram configuration OK')"
 
-          token = os.environ["TG_BOT_TOKEN"]
-          chat_id = os.environ["TG_CHAT_ID"]
-
-          r = requests.post(
-              f"https://api.telegram.org/bot{token}/sendMessage",
-              json={
-                  "chat_id": chat_id,
-                  "text": "✅ EquationNews Telegram Monitor 测试成功！"
-              },
-              timeout=20
-          )
-          r.raise_for_status()
-          data = r.json()
-          if not data.get("ok"):
-              raise RuntimeError("Telegram send failed")
-          print("Telegram connection successful!")
-          PY
-
+      # 6. 运行加密新闻监控
       - name: Run Telegram monitor
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
